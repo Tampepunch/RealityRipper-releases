@@ -5,7 +5,8 @@
     "commit": "58117204c86bbb11a0b25b26a8987676cf11274d",
     "patches": [
       "openmvs/patches/0001-upstream-eeedab7-texture-fixes.patch",
-      "openmvs/patches/0002-opencv-before-4.11-jpegxl-guard.patch"
+      "openmvs/patches/0002-opencv-before-4.11-jpegxl-guard.patch",
+      "openmvs/patches/0003-windows-keep-redirected-stdout.patch"
     ],
     "tools": [
       "InterfaceCOLMAP",

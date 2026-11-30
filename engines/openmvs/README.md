@@ -9,6 +9,7 @@ RealityRipper runs the OpenMVS command-line tools (`InterfaceCOLMAP`, `DensifyPo
 | Upstream | <https://github.com/cdcseacave/openMVS>, tag `v2.4.0` (commit `58117204`), AGPL-3.0 |
 | `patches/0001-upstream-eeedab7-texture-fixes.patch` | **Required.** Upstream's own commit `eeedab7` (branch `develop`, 2026-02-27), which no release contains yet. It fixes three texture bugs of 2.4.0: black textures, a seam-levelling crash and oversized texture atlases (below) |
 | `patches/0002-opencv-before-4.11-jpegxl-guard.patch` | lets OpenMVS build against OpenCV older than 4.11; harmless with newer |
+| `patches/0003-windows-keep-redirected-stdout.patch` | **Required on Windows.** The tools keep a redirected stdout, so RealityRipper receives their progress and error messages (below) |
 | `vcpkg.json` | the libraries: upstream's manifest with OpenCV reduced to what the tools use (see the file) |
 
 The patches modify OpenMVS and are under its licence (AGPL-3.0). Patch 0001 is upstream's
@@ -71,10 +72,34 @@ Safety net for unpatched builds (for example an OpenMVS 2.4.0 the user installed
 TextureMesh crashes with seam levelling on, or the atlas comes out more than 5 % near-black,
 RealityRipper's texture stage textures again without seam levelling and reports a warning.
 
+## Output on Windows (patch 0003)
+Symptom: run by another program with stdout connected to a pipe, every Windows build of
+OpenMVS 2.4.0 prints nothing into the pipe, not even its banner. The engines workflow's start
+check found it: `InterfaceCOLMAP.exe --help` "did not start properly", with empty output.
+RealityRipper would have shown no progress during the dense, mesh and texture stages, and no
+error message when a tool failed.
+
+Cause: in MSVC builds, `LogConsole::Open()` (`libs/Common/Log.cpp`), which every tool calls
+first, allocates a console and reopens stdin, stdout and stderr on `CONIN$`/`CONOUT$`,
+whatever they were connected to. The messages and the progress lines then go to that console:
+a hidden one when the program was started without a window, as RealityRipper starts it.
+Linux and macOS builds print to stdout and are not affected.
+
+Fix: when stdout is already a pipe or a file, the console log prints there and nothing is
+reopened; `Close()` then has nothing to close. Run from a terminal, the tools behave as
+before. Upstream's `develop` has the same idea behind a debug switch (`_HEADLESS_DEBUG`,
+2026), not in a release. The patch also prints log messages with `"%s"` instead of using them
+as the `printf` format, which upstream has since fixed too (a `%` in a message was undefined
+behaviour).
+
+Verification: the start check runs every tool with stdout and stderr connected to pipes and
+requires the OpenMVS banner in what it reads; it failed before the patch.
+
 ### When OpenMVS releases a new version
 If `git tag --contains eeedab7` (in a full clone of OpenMVS) lists the new tag: set the tag
 and commit in `engines.json`, delete patch 0001 (and drop it from `engines.json`), check
-whether patch 0002 still applies or is still needed, let the workflow build, and run
+whether patches 0002 and 0003 still apply or are still needed (0003: does a Windows tool,
+run with its output in a pipe, print there?), let the workflow build, and run
 RealityRipper's benchmark integration test against the new engines before RealityRipper pins
 them. RealityRipper keeps its safety net either way.
 

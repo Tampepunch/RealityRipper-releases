@@ -37,7 +37,9 @@ def main(argv: list[str]) -> int:
         raise SystemExit(f"expected one dependency-sources.json in {assets}, found {len(listings)}")
     covered = json.loads(listings[0].read_text(encoding="utf-8"))["ports"]
     archives = sorted(
-        p for p in assets.glob("RealityRipper-engines-*") if p.name.endswith((".tar.gz", ".zip")) and "-source" not in p.name
+        p
+        for p in assets.glob("RealityRipper-engines-*")
+        if p.name.endswith((".tar.gz", ".zip")) and "-source" not in p.name
     )
     if not archives:
         raise SystemExit(f"no engines archives in {assets}")

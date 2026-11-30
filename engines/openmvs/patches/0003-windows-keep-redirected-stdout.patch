@@ -1,0 +1,59 @@
+From: RealityRipper <realityripper@users.noreply.github.com>
+Subject: [PATCH] Windows: keep redirected stdout (output reaches the program that runs the tool)
+
+On Windows (MSVC builds), every OpenMVS tool opens its console log by allocating a console and
+reopening stdin, stdout and stderr on CONIN$/CONOUT$, even when stdout is a pipe or a file.
+A program that runs a tool and reads its output (RealityRipper does, for progress and error
+messages) therefore gets nothing: the output goes to a console nobody sees. With this patch,
+when stdout is already redirected to a pipe or a file the console log prints there instead
+(like upstream's later _HEADLESS_DEBUG mode); run from a terminal, the tools behave as before.
+Also prints log messages with "%s" instead of using them as the printf format (a '%' in a
+message was undefined behaviour), as upstream has since done.
+
+Applies to OpenMVS v2.4.0 (commit 58117204) after patches 0001 and 0002. Only the _MSC_VER
+part of libs/Common/Log.cpp changes; other platforms build the same code as before.
+---
+diff --git a/libs/Common/Log.cpp b/libs/Common/Log.cpp
+index c229315..939a1d4 100644
+--- a/libs/Common/Log.cpp
++++ b/libs/Common/Log.cpp
+@@ -274,6 +274,18 @@ void LogConsole::Open()
+ 	if (IsOpen())
+ 		return;
+ 
++	// RealityRipper local patch: when stdout is redirected (to a pipe or a file, i.e. another
++	// program runs this one and reads its output), keep it. Allocating a console and reopening
++	// stdout/stderr on CONOUT$ below would send every message, progress line and error to a
++	// console nobody sees. Instead print to stdout, marking the console log open with the
++	// stdout sentinel (as upstream's later _HEADLESS_DEBUG mode does).
++	const DWORD outType(GetFileType(GetStdHandle(STD_OUTPUT_HANDLE)));
++	if (outType == FILE_TYPE_PIPE || outType == FILE_TYPE_DISK) {
++		m_fileOut = stdout;
++		GET_LOG().RegisterListener(DELEGATEBINDCLASS(Log::ClbkRecordMsg, &LogConsole::Record, this));
++		return;
++	}
++
+ 	// allocate a console for this app
+ 	bManageConsole = (AllocConsole()!=FALSE?true:false);
+ 
+@@ -368,6 +380,11 @@ void LogConsole::Close()
+ 		return;
+ 	GET_LOG().UnregisterListener(DELEGATEBINDCLASS(Log::ClbkRecordMsg, &LogConsole::Record, this));
+ 	#ifdef _USE_COSOLEFILEHANDLES
++	if (m_fileIn == NULL && m_fileErr == NULL) {
++		// RealityRipper local patch: redirected output (see Open), nothing was reopened
++		m_fileOut = NULL;
++		return;
++	}
+ 	// close console stream handles
+ 	fclose(m_fileIn); m_fileIn = NULL;
+ 	fclose(m_fileOut); m_fileOut = NULL;
+@@ -404,7 +421,7 @@ void LogConsole::Close()
+ void LogConsole::Record(const String& msg)
+ {
+ 	ASSERT(IsOpen());
+-	printf(msg);
++	printf(_T("%s"), msg.c_str()); // RealityRipper local patch (as upstream since): msg is not a format
+ 	fflush(stdout);
+ }
+ 

@@ -30,6 +30,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -348,7 +349,10 @@ def pe_imports(program: Path) -> list[str]:
     pe = struct.unpack_from("<I", data, 0x3C)[0]
     if data[pe : pe + 4] != b"PE\0\0":
         raise SystemExit(f"{program.name} is not a PE file")
-    sections_count, optional_size = struct.unpack_from("<H", data, pe + 6)[0], struct.unpack_from("<H", data, pe + 20)[0]
+    sections_count, optional_size = (
+        struct.unpack_from("<H", data, pe + 6)[0],
+        struct.unpack_from("<H", data, pe + 20)[0],
+    )
     optional = pe + 24
     directories = optional + (112 if struct.unpack_from("<H", data, optional)[0] == 0x20B else 96)
     sections = [struct.unpack_from("<8sIIII", data, optional + optional_size + 40 * i) for i in range(sections_count)]
@@ -402,8 +406,15 @@ def bundle_vc_openmp(program_dir: Path) -> None:
     users = [p for p in sorted(program_dir.glob("*.exe")) if "vcomp140.dll" in [d.lower() for d in pe_imports(p)]]
     if not users:
         return
-    vswhere = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "Microsoft Visual Studio" / "Installer" / "vswhere.exe"
-    install = Path(run([vswhere, "-latest", "-products", "*", "-property", "installationPath"], capture_output=True).stdout.strip())
+    vswhere = (
+        Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"))
+        / "Microsoft Visual Studio"
+        / "Installer"
+        / "vswhere.exe"
+    )
+    install = Path(
+        run([vswhere, "-latest", "-products", "*", "-property", "installationPath"], capture_output=True).stdout.strip()
+    )
     found = sorted(install.glob("VC/Redist/MSVC/*/x64/Microsoft.VC*.OpenMP/vcomp140.dll"))
     if not found:
         raise SystemExit(f"vcomp140.dll not found under {install}\\VC\\Redist (needed by {[p.name for p in users]})")
@@ -423,21 +434,57 @@ def dependencies(program: Path) -> list[str]:
     return []
 
 
+#: Windows exit codes of a program that could not load or crashed (NTSTATUS)
+NTSTATUS = {
+    0xC0000005: "access violation",
+    0xC000007B: "a DLL is built for another architecture",
+    0xC0000135: "a DLL was not found",
+    0xC0000139: "a function was not found in a DLL",
+    0xC0000409: "stack buffer overrun or fail-fast exit",
+}
+
+
+def describe_exit(code: int) -> str:
+    """An exit code, with the meaning of a Windows loader failure or crash."""
+    status = code & 0xFFFFFFFF
+    if WINDOWS and status >= 0xC0000000:
+        meaning = NTSTATUS.get(status)
+        return f"{code} ({status:#010x}{': ' + meaning if meaning else ''})"
+    return str(code)
+
+
+def log_tails(folder: Path, since: float, lines: int = 20) -> str:
+    """The last lines of the log files written into ``folder`` since ``since`` (OpenMVS writes one)."""
+    parts = []
+    for log in sorted(folder.glob("*.log")):
+        if log.stat().st_mtime >= since:
+            tail = log.read_text(encoding="utf-8", errors="replace").splitlines()[-lines:]
+            parts.append(f"--- {log.name}, last {len(tail)} lines:\n" + "\n".join(tail))
+    return "\n".join(parts)
+
+
 def smoke_test(out: Path) -> None:
+    """Every program needs only system libraries and starts, printing its banner into a pipe
+    (RealityRipper reads the programs' output through pipes: progress and error messages)."""
     programs = [(out / "openmvs" / (t + EXE), ["--help"], "OpenMVS") for t in PINS["openmvs"]["tools"]]
     programs.append((out / "assimp" / ("assimp" + EXE), ["version"], "Asset Import"))
     for program, args, banner in programs:
-        res = subprocess.run(
-            [str(program), *args], cwd=out, capture_output=True, text=True, errors="replace", timeout=120, check=False
-        )
-        if banner.lower() not in (res.stdout + res.stderr).lower():
-            raise SystemExit(f"{program.name} did not start properly:\n{res.stdout}\n{res.stderr}")
         if WINDOWS:
             foreign = windows_foreign_dlls(program)
         else:
             foreign = [d for d in dependencies(program) if not SYSTEM_LIBS.search(d)]
         if foreign:
             raise SystemExit(f"{program.name} depends on non-system libraries: {foreign}")
+        started = time.time() - 1
+        res = subprocess.run(
+            [str(program), *args], cwd=out, capture_output=True, text=True, errors="replace", timeout=120, check=False
+        )
+        if banner.lower() not in (res.stdout + res.stderr).lower():
+            raise SystemExit(
+                f"{program.name} did not print its banner ({banner!r}) into the pipe; exit code "
+                f"{describe_exit(res.returncode)}\nstdout:\n{res.stdout}\nstderr:\n{res.stderr}\n"
+                + log_tails(out, started)
+            )
         if MACOS:
             minimum = macos_minimum_versions(program)
             if minimum != {MACOS_TARGET}:
