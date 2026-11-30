@@ -160,7 +160,10 @@ def build_openmvs(work: Path, root_vcpkg: Path, out: Path, jobs: int) -> dict[st
         "-DOpenMVS_ENABLE_IPO=OFF",
     ]
     if WINDOWS:
-        args.append("-DBUILD_STATIC_RUNTIME=ON")  # /MT, matching the x64-windows-rr triplet
+        # static C/C++ runtime (/MT), matching the x64-windows-rr triplet. OpenMVS's own
+        # BUILD_STATIC_RUNTIME edits compiler flags, which CMake >= 3.15 (policy CMP0091) no
+        # longer uses for the runtime, so the CMake variable is set as well.
+        args += ["-DBUILD_STATIC_RUNTIME=ON", "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded"]
     if MACOS:
         args.append(f"-DCMAKE_OSX_DEPLOYMENT_TARGET={MACOS_TARGET}")
         libomp = macos_libomp(work)  # Apple clang has no OpenMP: link LLVM's libomp statically
@@ -173,6 +176,8 @@ def build_openmvs(work: Path, root_vcpkg: Path, out: Path, jobs: int) -> dict[st
     (dest / "LICENSES" / "vcpkg").mkdir(parents=True, exist_ok=True)
     for tool in pins["tools"]:
         shutil.copy2(find_program(build, tool), dest / (tool + EXE))
+    if WINDOWS:
+        bundle_vc_openmp(dest)
     shutil.copy2(src / "LICENSE", dest / "LICENSES" / "OpenMVS-LICENSE.txt")
     shutil.copy2(src / "COPYRIGHT.md", dest / "LICENSES" / "OpenMVS-COPYRIGHT.md")
     for copyright_file in sorted((work / "vcpkg_installed" / TRIPLET / "share").glob("*/copyright")):
@@ -292,6 +297,77 @@ def macos_libomp(work: Path) -> Path:
     return dest
 
 
+def pe_imports(program: Path) -> list[str]:
+    """DLL names a Windows program imports (import and delay-load tables), read from the file."""
+    import struct
+
+    data = program.read_bytes()
+    pe = struct.unpack_from("<I", data, 0x3C)[0]
+    if data[pe : pe + 4] != b"PE\0\0":
+        raise SystemExit(f"{program.name} is not a PE file")
+    sections_count, optional_size = struct.unpack_from("<H", data, pe + 6)[0], struct.unpack_from("<H", data, pe + 20)[0]
+    optional = pe + 24
+    directories = optional + (112 if struct.unpack_from("<H", data, optional)[0] == 0x20B else 96)
+    sections = [struct.unpack_from("<8sIIII", data, optional + optional_size + 40 * i) for i in range(sections_count)]
+
+    def offset(rva: int) -> int:
+        for _name, vsize, va, raw_size, raw in sections:
+            if va <= rva < va + max(vsize, raw_size):
+                return rva - va + raw
+        raise SystemExit(f"{program.name}: address {rva:#x} is outside every section")
+
+    def name_at(rva: int) -> str:
+        start = offset(rva)
+        return data[start : data.index(b"\0", start)].decode("ascii")
+
+    names = []
+    for index, size, name_field in ((1, 20, 12), (13, 32, 4)):  # imports, delay-load imports
+        rva = struct.unpack_from("<I", data, directories + 8 * index)[0]
+        if not rva:
+            continue
+        pos = offset(rva)
+        while any(data[pos : pos + size]):
+            names.append(name_at(struct.unpack_from("<I", data, pos + name_field)[0]))
+            pos += size
+    return names
+
+
+#: the Visual C++ runtime DLLs: not part of Windows (the redistributable installs them), so a
+#: program may only use them if they are shipped next to it
+VC_REDIST = re.compile(r"^(vcruntime|msvcp|vcomp|concrt|vccorlib|mfc)\d", re.IGNORECASE)
+
+
+def windows_foreign_dlls(program: Path) -> list[str]:
+    system32 = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
+    foreign = []
+    for dll in pe_imports(program):
+        beside = (program.parent / dll).is_file()
+        system = dll.lower().startswith(("api-ms-win-", "ext-ms-win-")) or (system32 / dll).is_file()
+        if not beside and (not system or VC_REDIST.match(dll)):
+            foreign.append(dll)
+    return foreign
+
+
+def bundle_vc_openmp(program_dir: Path) -> None:
+    """Copy MSVC's OpenMP runtime (vcomp140.dll) next to programs that import it.
+
+    /MT links the C/C++ runtime statically, but MSVC's OpenMP runtime exists only as a DLL,
+    which Windows does not have unless the Visual C++ redistributable is installed (it is on
+    CI runners, so only the import check below notices). It is redistributable code of
+    Visual Studio and part of the compiler (a "System Library" for the GPL).
+    """
+    users = [p for p in sorted(program_dir.glob("*.exe")) if "vcomp140.dll" in [d.lower() for d in pe_imports(p)]]
+    if not users:
+        return
+    vswhere = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "Microsoft Visual Studio" / "Installer" / "vswhere.exe"
+    install = Path(run([vswhere, "-latest", "-products", "*", "-property", "installationPath"], capture_output=True).stdout.strip())
+    found = sorted(install.glob("VC/Redist/MSVC/*/x64/Microsoft.VC*.OpenMP/vcomp140.dll"))
+    if not found:
+        raise SystemExit(f"vcomp140.dll not found under {install}\\VC\\Redist (needed by {[p.name for p in users]})")
+    shutil.copy2(found[-1], program_dir / "vcomp140.dll")
+    print(f"bundled {found[-1]} for {[p.name for p in users]}")
+
+
 def dependencies(program: Path) -> list[str]:
     if MACOS:
         lines = run(["otool", "-L", program], capture_output=True).stdout.splitlines()[1:]
@@ -313,7 +389,10 @@ def smoke_test(out: Path) -> None:
         )
         if banner.lower() not in (res.stdout + res.stderr).lower():
             raise SystemExit(f"{program.name} did not start properly:\n{res.stdout}\n{res.stderr}")
-        foreign = [d for d in dependencies(program) if not SYSTEM_LIBS.search(d)]
+        if WINDOWS:
+            foreign = windows_foreign_dlls(program)
+        else:
+            foreign = [d for d in dependencies(program) if not SYSTEM_LIBS.search(d)]
         if foreign:
             raise SystemExit(f"{program.name} depends on non-system libraries: {foreign}")
         if MACOS:
