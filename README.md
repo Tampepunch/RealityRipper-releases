@@ -36,6 +36,22 @@ RealityRipper checks this repository for new versions by itself and offers to in
 installs it only if the signature matches RealityRipper's update key and the download
 matches its checksum. `SHA256SUMS.txt` in each release lists the checksums of all its files.
 
+## Command line
+
+Everything the app does can also be run from a terminal, for scripts and batch work. Call
+the program below with a command; without one it opens the desktop app.
+
+| System | Program |
+|---|---|
+| Windows | `realityripper-cli.exe` in the installation folder (by default `%LOCALAPPDATA%\Programs\RealityRipper`) |
+| macOS | `/Applications/RealityRipper.app/Contents/MacOS/RealityRipper` |
+| Linux | the AppImage itself |
+
+`--help` lists the commands: for example `new`, `add` and `run` build a model, `export` writes
+it in any of the export formats, and `measure` and `scale` measure and set the true scale
+between two points given in model coordinates (`--a X Y Z --b X Y Z`; the desktop app shows
+the coordinates of every point you pick). `<command> --help` explains a command.
+
 ## Source code and licence
 
 RealityRipper is free software, licensed under the GNU General Public License, version 3 or
