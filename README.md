@@ -14,7 +14,7 @@ Open [Releases](../../releases) and download the file for your system:
 |---|---|---|
 | Windows 10/11 (x64) | `RealityRipper-<version>-Setup.exe` | the same installer |
 | macOS 14 or newer (Apple Silicon) | `RealityRipper-<version>-macOS-arm64.dmg` | `RealityRipper-<version>-macOS-arm64.zip` |
-| Linux (x86_64) | `RealityRipper-<version>-x86_64.AppImage` | the same AppImage |
+| Linux x86_64 with glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 or newer) | `RealityRipper-<version>-x86_64.AppImage` | the same AppImage |
 
 ## First start: security warnings
 
@@ -26,13 +26,15 @@ system warns you the first time:
   down and click *Open Anyway*. Move the app to *Applications* before you start it, so that
   it can update itself.
 * **Linux:** make the AppImage executable (`chmod +x RealityRipper-*.AppImage`), then run it.
+  It needs FUSE, which desktop systems have; without it, run it with
+  `--appimage-extract-and-run`.
 
 ## Updates
 
 RealityRipper checks this repository for new versions by itself and offers to install them
 (you can also check by hand: *Help → Check for updates*). Every update is signed. The app
 installs it only if the signature matches RealityRipper's update key and the download
-matches its checksum.
+matches its checksum. `SHA256SUMS.txt` in each release lists the checksums of all its files.
 
 ## Source code and licence
 
@@ -40,7 +42,13 @@ RealityRipper is free software, licensed under the GNU General Public License, v
 later (GPL-3.0-or-later). Each release includes:
 
 * `RealityRipper-<version>-source.tar.gz`: the complete source code of that version;
-* the source code of the bundled OpenMVS engine (AGPL-3.0) and of RealityRipper's patches to it.
+* `appimage-runtime-<tag>-source.tar.gz`: the source of the runtime at the start of the
+  AppImage (it contains libfuse, LGPL-2.1);
+* `THIRD_PARTY_NOTICES-<platform>.txt`: every component an installer contains, with its licence.
+
+The bundled engines (OpenMVS, AGPL-3.0, with RealityRipper's patches; assimp, BSD-3-Clause)
+come from an `engines-…` pre-release of this repository, which carries their complete source;
+each release names the one it uses.
 
 The "Source code (zip / tar.gz)" links that GitHub adds to every release contain only this
 README, not the application.
@@ -49,4 +57,5 @@ README, not the application.
 
 The [`engines/`](engines) folder holds the recipe for the OpenMVS and assimp programs that
 RealityRipper ships, and the `engines` workflow builds them for every platform. Those builds
-appear here as pre-releases named `engines-…`; they are not app releases.
+appear here, with their complete source, as pre-releases named `engines-…`; they are not app
+releases, and a published one is never replaced or deleted while an app release uses it.
