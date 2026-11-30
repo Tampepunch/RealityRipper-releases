@@ -6,7 +6,8 @@ Writes two files into DIR:
 
 * ``source.tar.gz``: this recipe (``engines/``), the OpenMVS and assimp sources at the pinned
   commits (unpatched; the patches are in the recipe and ``engines/build.py`` applies them),
-  and vcpkg's port recipes at the pinned commit;
+  vcpkg's port recipes at the pinned commit, and the parts of LLVM that build the OpenMP
+  runtime linked into the macOS programs;
 * ``dependency-sources.tar``: the source archives of every library vcpkg builds into
   OpenMVS (OpenCV, Boost, CGAL, Eigen, GMP, MPFR, libjxl, ...), exactly as vcpkg downloads
   them for the Linux triplet;
@@ -43,18 +44,22 @@ def run(cmd: list[object], **kwargs: object) -> subprocess.CompletedProcess[str]
 PLAN_ENTRY = re.compile(r"^\s+\*?\s*([a-z0-9-]+)(?:\[[^\]]*\])?:[a-z0-9-]+@([^\s#]+)", re.MULTILINE)
 
 
-def fetch(repo: str, commit: str, dest: Path) -> None:
+def fetch(repo: str, commit: str, dest: Path, sparse: list[str] | None = None) -> None:
     dest.mkdir(parents=True, exist_ok=True)
     run(["git", "init", "-q", dest])
     run(["git", "-C", dest, "remote", "add", "origin", repo])
-    run(["git", "-C", dest, "fetch", "-q", "--depth", "1", "origin", commit])
+    if sparse:  # only these folders (LLVM is far too big to fetch whole)
+        run(["git", "-C", dest, "sparse-checkout", "set", "--cone", *sparse])
+        run(["git", "-C", dest, "fetch", "-q", "--depth", "1", "--filter=blob:none", "origin", commit])
+    else:
+        run(["git", "-C", dest, "fetch", "-q", "--depth", "1", "origin", commit])
     run(["git", "-C", dest, "checkout", "-q", "FETCH_HEAD"])
 
 
-def archive(repo: Path, prefix: str, tar: tarfile.TarFile, work: Path) -> None:
-    """Add ``repo`` at HEAD under ``prefix/`` (exactly the committed files)."""
+def archive(repo: Path, prefix: str, tar: tarfile.TarFile, work: Path, paths: list[str] | None = None) -> None:
+    """Add ``repo`` at HEAD (or only ``paths`` of it) under ``prefix/`` (exactly the committed files)."""
     tmp = work / f"{prefix}.tar"
-    run(["git", "-C", repo, "archive", "--format=tar", f"--prefix={prefix}/", "-o", tmp, "HEAD"])
+    run(["git", "-C", repo, "archive", "--format=tar", f"--prefix={prefix}/", "-o", tmp, "HEAD", *(paths or [])])
     with tarfile.open(tmp) as inner:
         for member in inner.getmembers():
             tar.addfile(member, inner.extractfile(member) if member.isfile() else None)
@@ -73,6 +78,8 @@ def main() -> None:
 
     for name in ("openmvs", "assimp", "vcpkg"):
         fetch(PINS[name]["repo"], PINS[name]["commit"], work / name)
+    llvm = PINS["llvm-openmp"]
+    fetch(llvm["repo"], llvm["commit"], work / "llvm-project", sparse=llvm["paths"])
     run([work / "vcpkg" / "bootstrap-vcpkg.sh", "-disableMetrics"])
     downloads = work / "downloads"
     plan = run(
@@ -100,6 +107,7 @@ def main() -> None:
         archive(work / "openmvs", "openMVS", tar, work)
         archive(work / "assimp", "assimp", tar, work)
         archive(work / "vcpkg", "vcpkg", tar, work)
+        archive(work / "llvm-project", "llvm-project", tar, work, llvm["paths"])
     archives = sorted(p for p in downloads.iterdir() if p.is_file() and not p.name.endswith(".part"))
     with tarfile.open(out / "dependency-sources.tar", "w") as tar:
         for f in archives:

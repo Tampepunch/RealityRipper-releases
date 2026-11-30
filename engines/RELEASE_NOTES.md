@@ -6,7 +6,7 @@ RealityRipper, download the [latest release](../../releases/latest).
 | File | Contents |
 |---|---|
 | `…-linux-x86_64.tar.gz`, `…-windows-x86_64.zip`, `…-macos-arm64.tar.gz` | OpenMVS tools and the assimp command-line tool, statically linked, with their licence files |
-| `…-source.tar.gz` | the recipe, OpenMVS and assimp sources at the pinned commits, vcpkg's port recipes |
+| `…-source.tar.gz` | the recipe, OpenMVS and assimp sources at the pinned commits, vcpkg's port recipes, and the parts of LLVM that build the OpenMP runtime of the macOS programs |
 | `…-dependency-sources.tar` | the source archives of every library linked into OpenMVS |
 | `…-dependency-sources.json` | which vcpkg ports (and versions) those archives are for, with their SHA-256 |
 

@@ -41,9 +41,6 @@ EXE = ".exe" if WINDOWS else ""
 TRIPLET = "x64-windows-rr" if WINDOWS else "arm64-osx-rr" if MACOS else "x64-linux-rr"
 #: macOS version the programs must run on (also in triplets/arm64-osx-rr.cmake)
 MACOS_TARGET = "14.0"
-#: Homebrew bottle tag of that version: its libomp objects are built for it, unlike the bottle
-#: for the (newer) macOS the runner has
-MACOS_BOTTLE_TAG = "arm64_sonoma"
 # libraries a program may load from the system: macOS by location, Linux by name (the C/C++
 # runtimes and OpenMP; anything else must be linked in statically)
 SYSTEM_LIBS = (
@@ -166,12 +163,8 @@ def build_openmvs(work: Path, root_vcpkg: Path, out: Path, jobs: int) -> dict[st
         args.append("-DBUILD_STATIC_RUNTIME=ON")  # /MT, matching the x64-windows-rr triplet
     if MACOS:
         args.append(f"-DCMAKE_OSX_DEPLOYMENT_TARGET={MACOS_TARGET}")
-        libomp = macos_libomp(work)
-        if libomp:  # Apple clang has no OpenMP: link LLVM's libomp statically
-            args += [f"-DOpenMP_libomp_LIBRARY={libomp / 'lib' / 'libomp.a'}", f"-DOpenMP_ROOT={libomp}"]
-        else:
-            print("::warning::no libomp for macOS 14 found: OpenMVS is built without OpenMP (slower)")
-            args.append("-DOpenMVS_USE_OPENMP=OFF")
+        libomp = macos_libomp(work)  # Apple clang has no OpenMP: link LLVM's libomp statically
+        args += [f"-DOpenMP_libomp_LIBRARY={libomp / 'lib' / 'libomp.a'}", f"-DOpenMP_ROOT={libomp}"]
     env = dict(os.environ, VCPKG_ROOT=str(root_vcpkg))
     run(["cmake", "-S", src, "-B", build, *generator(), *args], env=env)
     run(["cmake", "--build", build, "--config", "Release", "--parallel", jobs, "--target", *pins["tools"]], env=env)
@@ -250,38 +243,52 @@ def _version_tuple(v: str) -> tuple[int, ...]:
     return tuple(int(x) for x in v.split("."))
 
 
-def macos_libomp(work: Path) -> Path | None:
-    """Homebrew's libomp for macOS 14 (bottle ``arm64_sonoma``), unpacked into ``work``.
+def checkout_sparse(repo: str, commit: str, dest: Path, paths: list[str]) -> None:
+    """Only ``paths`` of ``repo`` at ``commit`` (LLVM is far too big to fetch whole)."""
+    if not (dest / ".git").exists():
+        dest.mkdir(parents=True, exist_ok=True)
+        run(["git", "init", "-q", dest])
+        run(["git", "-C", dest, "remote", "add", "origin", repo])
+    run(["git", "-C", dest, "sparse-checkout", "set", "--cone", *paths])
+    run(["git", "-C", dest, "fetch", "-q", "--depth", "1", "--filter=blob:none", "origin", commit])
+    run(["git", "-C", dest, "checkout", "-q", "--force", "FETCH_HEAD"])
 
-    The libomp that ``brew install`` gives a newer runner is compiled for that newer macOS;
-    linked into programs that must start on macOS 14 it could need functions 14 lacks. The
-    objects of the returned ``libomp.a`` are checked to be built for 14.0 or older.
+
+def macos_libomp(work: Path) -> Path:
+    """LLVM's OpenMP runtime as a static ``libomp.a`` built for macOS 14, from the pinned source.
+
+    Apple's clang has no OpenMP runtime. Homebrew's libomp is compiled for the macOS it was
+    built on (the runner's, newer than 14) and Homebrew no longer offers it for 14, so it is
+    built here (a minute) with the same deployment target as everything else. Its objects
+    are checked to be built for 14.0.
     """
-    dest = work / "libomp-macos14"
-    if not (dest / "lib" / "libomp.a").exists():
-        res = subprocess.run(
-            ["brew", "fetch", "--force", f"--bottle-tag={MACOS_BOTTLE_TAG}", "libomp"],
-            capture_output=True, text=True, check=False,
-        )  # fmt: skip
-        print(res.stdout, res.stderr)
-        if res.returncode != 0:
-            return None
-        bottle = Path(run(["brew", "--cache", f"--bottle-tag={MACOS_BOTTLE_TAG}", "libomp"], capture_output=True).stdout.strip())
-        unpacked = work / "libomp-bottle"
-        shutil.rmtree(unpacked, ignore_errors=True)
-        unpacked.mkdir(parents=True)
-        run(["tar", "-xzf", bottle, "-C", unpacked])
-        lib = next(unpacked.glob("libomp/*/lib/libomp.a"), None)
-        if lib is None:
-            return None
-        shutil.rmtree(dest, ignore_errors=True)
-        shutil.copytree(lib.parent.parent, dest)
-    versions = macos_minimum_versions(dest / "lib" / "libomp.a")
-    too_new = [v for v in versions if _version_tuple(v) > _version_tuple(MACOS_TARGET)]
-    if too_new or not versions:
-        print(f"::warning::{dest / 'lib' / 'libomp.a'} is built for macOS {sorted(versions)}, not {MACOS_TARGET}")
-        return None
-    print(f"libomp for macOS {MACOS_TARGET}: {dest} (objects built for {sorted(versions)})")
+    pins = PINS["llvm-openmp"]
+    src = work / "llvm-project"
+    checkout_sparse(pins["repo"], pins["commit"], src, pins["paths"])
+    build, dest = work / "libomp-build", work / "libomp-macos14"
+    run(
+        [
+            "cmake", "-S", src / "runtimes", "-B", build, "-G", "Ninja",
+            "-DLLVM_ENABLE_RUNTIMES=openmp",
+            "-DCMAKE_BUILD_TYPE=Release",
+            f"-DCMAKE_INSTALL_PREFIX={dest}",
+            f"-DCMAKE_OSX_DEPLOYMENT_TARGET={MACOS_TARGET}",
+            "-DCMAKE_OSX_ARCHITECTURES=arm64",
+            "-DLIBOMP_ENABLE_SHARED=OFF",
+            "-DLIBOMP_INSTALL_ALIASES=OFF",
+            "-DLIBOMP_OMPT_SUPPORT=OFF",
+            "-DLIBOMP_OMPD_SUPPORT=OFF",
+            "-DOPENMP_ENABLE_LIBOMPTARGET=OFF",
+            "-DLLVM_INCLUDE_TESTS=OFF",
+        ]
+    )  # fmt: skip
+    run(["cmake", "--build", build, "--target", "omp"])
+    run(["cmake", "--install", build])
+    library = dest / "lib" / "libomp.a"
+    versions = macos_minimum_versions(library)
+    if not versions or any(_version_tuple(v) > _version_tuple(MACOS_TARGET) for v in versions):
+        raise SystemExit(f"{library} is built for macOS {sorted(versions)}, not {MACOS_TARGET}")
+    print(f"libomp {pins['tag']} for macOS {MACOS_TARGET}: {library}")
     return dest
 
 
@@ -316,8 +323,10 @@ def smoke_test(out: Path) -> None:
         print(f"ok {program.name}", flush=True)
     if MACOS:  # OpenMP must be inside the programs (statically), or OpenMVS runs on one core
         densify = out / "openmvs" / "DensifyPointCloud"
-        symbols = run(["nm", "-gU", densify], capture_output=True).stdout
-        print("OpenMP: linked in" if "___kmpc_fork_call" in symbols else "::warning::DensifyPointCloud has no OpenMP")
+        symbols = run(["nm", "-U", densify], capture_output=True).stdout  # defined symbols
+        if "___kmpc_fork_call" not in symbols:
+            raise SystemExit("DensifyPointCloud has no OpenMP runtime linked in: it would run on one core")
+        print("ok OpenMP runtime linked in", flush=True)
     for log in out.glob("*.log"):  # OpenMVS writes a log file into the working folder
         log.unlink()
 

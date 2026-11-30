@@ -7,7 +7,13 @@
       "openmvs/patches/0001-upstream-eeedab7-texture-fixes.patch",
       "openmvs/patches/0002-opencv-before-4.11-jpegxl-guard.patch"
     ],
-    "tools": ["InterfaceCOLMAP", "DensifyPointCloud", "ReconstructMesh", "RefineMesh", "TextureMesh"]
+    "tools": [
+      "InterfaceCOLMAP",
+      "DensifyPointCloud",
+      "ReconstructMesh",
+      "RefineMesh",
+      "TextureMesh"
+    ]
   },
   "assimp": {
     "repo": "https://github.com/assimp/assimp",
@@ -18,5 +24,21 @@
     "repo": "https://github.com/microsoft/vcpkg",
     "tag": "2026.10.16",
     "commit": "9eec002df1cd109f8f104cd966a763daf9751489"
+  },
+  "llvm-openmp": {
+    "repo": "https://github.com/llvm/llvm-project",
+    "tag": "llvmorg-23.1.6",
+    "commit": "5b10d2d74929eae78912771222c9855af97496f4",
+    "paths": [
+      "openmp",
+      "cmake",
+      "runtimes",
+      "llvm/cmake",
+      "llvm/utils/llvm-lit",
+      "third-party/unittest"
+    ],
+    "platforms": [
+      "macos"
+    ]
   }
 }

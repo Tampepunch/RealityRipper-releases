@@ -15,7 +15,7 @@ their complete source. The recipe id is a hash of this folder.
 
 | File | Purpose |
 |---|---|
-| `engines.json` | pinned commits: OpenMVS `v2.4.0`, assimp `v6.0.6`, vcpkg `2026.10.16`; patches; tools |
+| `engines.json` | pinned commits: OpenMVS `v2.4.0`, assimp `v6.0.6`, vcpkg `2026.10.16`, and LLVM `llvmorg-23.1.6` (only the folders that build the OpenMP runtime, for macOS); patches; tools |
 | `openmvs/patches/0001-upstream-eeedab7-texture-fixes.patch` | OpenMVS's own commit `eeedab7` (2026-02-27, not in a release yet): fixes black textures, a seam-levelling abort and oversized texture atlases |
 | `openmvs/patches/0002-opencv-before-4.11-jpegxl-guard.patch` | lets OpenMVS build against OpenCV older than 4.11 (harmless with newer) |
 | `openmvs/vcpkg.json` | OpenMVS's dependency manifest: upstream's, with OpenCV reduced to what the tools use (core, imgproc, imgcodecs, calib3d and the image codecs). Upstream keeps OpenCV's default features, which on Linux build GTK and the whole X11 stack from source for `highgui`, plus DNN, G-API and video capture, none of which the tools use |
@@ -25,9 +25,10 @@ their complete source. The recipe id is a hash of this folder.
 | `check_sources.py` | run before publishing: every port any platform built must be covered by the published library sources |
 | `RELEASE_NOTES.md` | text of the engines pre-releases |
 
-Build locally (needs CMake, Ninja, a C++ compiler, git; on Windows Visual Studio 2022; on
-macOS Homebrew, from which `build.py` fetches the libomp built for macOS 14, so that OpenMVS
-runs multi-threaded and still starts on macOS 14):
+Build locally (needs CMake, Ninja, a C++ compiler, git; on Windows Visual Studio 2022). On
+macOS, `build.py` also builds LLVM's OpenMP runtime (`libomp.a`) for macOS 14 from the pinned
+LLVM source, because Apple's clang has none and Homebrew's is built for newer macOS versions;
+the programs then run multi-threaded and still start on macOS 14 (both are checked):
 
 ```bash
 python engines/build.py --out dist/engines --work build-engines
