@@ -48,7 +48,7 @@ jobs:
         include:
           - { os: ubuntu-22.04, platform: linux-x86_64 }
           - { os: windows-2022, platform: windows-x86_64 }
-          - { os: macos-14, platform: macos-arm64 }
+          - { os: macos-latest, platform: macos-arm64 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 330
     env:
@@ -142,7 +142,8 @@ jobs:
           tag="engines-${{ needs.recipe.outputs.id }}"
           ls -l assets
           if gh release view "$tag" > /dev/null 2>&1; then
-            gh release upload "$tag" assets/* --clobber
+            # never replace published engines: RealityRipper pins their SHA-256
+            echo "$tag is already published; keeping it unchanged."
           else
             gh release create "$tag" assets/* --prerelease --target "$GITHUB_SHA" \
               --title "Engines $tag (for building RealityRipper)" \
