@@ -156,7 +156,12 @@ def build_assimp(work: Path, out: Path, jobs: int) -> None:
         "-DASSIMP_BUILD_TESTS=OFF",
         "-DASSIMP_BUILD_SAMPLES=OFF",
         "-DASSIMP_BUILD_ASSIMP_TOOLS=ON",
-        "-DASSIMP_BUILD_ZLIB=ON",
+        # vcpkg's static zlib (1.3), which OpenMVS's build installed, instead of the copy
+        # bundled with assimp (1.2.11 from 2017): its fdopen() macro breaks with current macOS
+        # SDKs, and one zlib for both engines means one source to publish
+        "-DASSIMP_BUILD_ZLIB=OFF",
+        f"-DZLIB_ROOT={work / 'vcpkg_installed' / TRIPLET}",
+        "-DZLIB_USE_STATIC_LIBS=ON",
         "-DASSIMP_WARNINGS_AS_ERRORS=OFF",
         "-DASSIMP_INSTALL=OFF",
     ]
@@ -171,9 +176,12 @@ def build_assimp(work: Path, out: Path, jobs: int) -> None:
     shutil.copy2(find_program(build, "assimp"), dest / ("assimp" + EXE))
     shutil.copy2(src / "LICENSE", dest / "LICENSES" / "assimp-LICENSE.txt")
     for lic in sorted((src / "contrib").rglob("*")):
+        if "zlib" in lic.relative_to(src / "contrib").parts:
+            continue  # not used: zlib comes from vcpkg (below)
         if lic.is_file() and re.match(r"(?i)^(licen[cs]e|copying)", lic.name):
             name = "contrib-" + "-".join(lic.relative_to(src / "contrib").parts)
             shutil.copy2(lic, dest / "LICENSES" / name)
+    shutil.copy2(work / "vcpkg_installed" / TRIPLET / "share" / "zlib" / "copyright", dest / "LICENSES" / "zlib.txt")
 
 
 def dependencies(program: Path) -> list[str]:
