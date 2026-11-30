@@ -72,7 +72,12 @@ jobs:
         with:
           path: vcpkg-cache
           key: vcpkg-${{ matrix.platform }}-${{ hashFiles('engines/engines.json', 'engines/triplets/*') }}-${{ github.run_id }}
-          restore-keys: vcpkg-${{ matrix.platform }}-${{ hashFiles('engines/engines.json', 'engines/triplets/*') }}-
+          # vcpkg finds packages in its binary cache by the hash of everything that went into
+          # them (sources, options, compiler), so any earlier cache of this platform is safe
+          # to start from; only the matching packages are used
+          restore-keys: |
+            vcpkg-${{ matrix.platform }}-${{ hashFiles('engines/engines.json', 'engines/triplets/*') }}-
+            vcpkg-${{ matrix.platform }}-
       - name: Build
         run: python engines/build.py --out dist/engines --work "${{ runner.temp }}/work"
       - name: Save vcpkg binary cache
