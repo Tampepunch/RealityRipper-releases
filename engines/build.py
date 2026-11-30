@@ -221,17 +221,26 @@ def build_assimp(work: Path, out: Path, jobs: int) -> None:
     src = work / "assimp"
     checkout(pins["repo"], pins["commit"], src)
     build = work / "assimp-build"
+    # vcpkg's static zlib (1.3), which OpenMVS's build installed, instead of the copy bundled
+    # with assimp (1.2.11 from 2017): its fdopen() macro breaks with current macOS SDKs, and one
+    # zlib for both engines means one source to publish. assimp's own FindZLIB only knows the
+    # names z, zlib and zdll, while vcpkg names the static MSVC library zs.lib, so the files
+    # are given explicitly.
+    prefix = work / "vcpkg_installed" / TRIPLET
+    zlib = next((prefix / "lib" / n for n in ("zs.lib", "zlib.lib", "libz.a") if (prefix / "lib" / n).is_file()), None)
+    if zlib is None:
+        raise SystemExit(f"vcpkg's static zlib is not in {prefix / 'lib'}")
     args = [
         "-DCMAKE_BUILD_TYPE=Release",
         "-DBUILD_SHARED_LIBS=OFF",
         "-DASSIMP_BUILD_TESTS=OFF",
         "-DASSIMP_BUILD_SAMPLES=OFF",
         "-DASSIMP_BUILD_ASSIMP_TOOLS=ON",
-        # vcpkg's static zlib (1.3), which OpenMVS's build installed, instead of the copy
-        # bundled with assimp (1.2.11 from 2017): its fdopen() macro breaks with current macOS
-        # SDKs, and one zlib for both engines means one source to publish
         "-DASSIMP_BUILD_ZLIB=OFF",
-        f"-DZLIB_ROOT={work / 'vcpkg_installed' / TRIPLET}",
+        f"-DZLIB_ROOT={prefix.as_posix()}",
+        f"-DZLIB_INCLUDE_DIR={(prefix / 'include').as_posix()}",
+        f"-DZLIB_LIBRARY_REL={zlib.as_posix()}",
+        f"-DZLIB_LIBRARY_DBG={zlib.as_posix()}",
         "-DZLIB_USE_STATIC_LIBS=ON",
         "-DASSIMP_WARNINGS_AS_ERRORS=OFF",
         "-DASSIMP_INSTALL=OFF",
