@@ -1,0 +1,150 @@
+name: engines
+
+# Builds the engines RealityRipper runs as separate programs (OpenMVS, assimp) for every
+# platform and publishes them, with their complete corresponding source, as the pre-release
+# "engines-<recipe id>". The recipe id is a hash of the engines/ folder, so the same recipe
+# always gives the same name. RealityRipper's release workflow downloads the engines from
+# that release. A pre-release never becomes GitHub's "latest" release, which the app's
+# updater reads.
+on:
+  push:
+    branches: [main]
+    paths: ["engines/**", ".github/workflows/engines.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: engines
+  cancel-in-progress: false
+
+jobs:
+  recipe:
+    runs-on: ubuntu-latest
+    outputs:
+      id: ${{ steps.id.outputs.id }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: id
+        run: |
+          id=$(python3 - <<'EOF'
+          import hashlib, pathlib
+          h = hashlib.sha256()
+          for p in sorted(pathlib.Path("engines").rglob("*")):
+              if p.is_file() and "__pycache__" not in p.parts:
+                  h.update(p.as_posix().encode() + b"\0" + p.read_bytes())
+          print(h.hexdigest()[:10])
+          EOF
+          )
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+          echo "recipe id: $id"
+
+  build:
+    needs: recipe
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04, platform: linux-x86_64 }
+          - { os: windows-2022, platform: windows-x86_64 }
+          - { os: macos-14, platform: macos-arm64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 330
+    env:
+      VCPKG_BINARY_SOURCES: "clear;files,${{ github.workspace }}/vcpkg-cache,readwrite"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Build tools (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build pkg-config autoconf autoconf-archive \
+            automake libtool bison flex nasm curl zip unzip tar
+      - name: Build tools (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ninja pkg-config autoconf autoconf-archive automake libtool nasm libomp
+      - name: Restore vcpkg binary cache
+        uses: actions/cache/restore@v6
+        with:
+          path: vcpkg-cache
+          key: vcpkg-${{ matrix.platform }}-${{ hashFiles('engines/engines.json', 'engines/triplets/*') }}-${{ github.run_id }}
+          restore-keys: vcpkg-${{ matrix.platform }}-${{ hashFiles('engines/engines.json', 'engines/triplets/*') }}-
+      - name: Build
+        run: python engines/build.py --out dist/engines --work "${{ runner.temp }}/work"
+      - name: Save vcpkg binary cache
+        if: always()
+        uses: actions/cache/save@v6
+        with:
+          path: vcpkg-cache
+          key: vcpkg-${{ matrix.platform }}-${{ hashFiles('engines/engines.json', 'engines/triplets/*') }}-${{ github.run_id }}
+      - name: Package
+        shell: bash
+        run: |
+          name="RealityRipper-engines-${{ needs.recipe.outputs.id }}-${{ matrix.platform }}"
+          cd dist
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            7z a -tzip "../$name.zip" engines > /dev/null
+          else
+            tar -czf "../$name.tar.gz" engines
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: engines-${{ matrix.platform }}
+          path: RealityRipper-engines-*
+          if-no-files-found: error
+      - name: Build logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: logs-${{ matrix.platform }}
+          path: |
+            ${{ runner.temp }}/work/**/*.log
+            ${{ runner.temp }}/work/vcpkg/buildtrees/*/*.log
+          if-no-files-found: ignore
+
+  source:
+    needs: recipe
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends curl zip unzip tar pkg-config
+      - name: Collect sources
+        run: |
+          python3 engines/source.py --out dist --work "${{ runner.temp }}/source"
+          id="${{ needs.recipe.outputs.id }}"
+          mv dist/source.tar.gz "RealityRipper-engines-$id-source.tar.gz"
+          mv dist/dependency-sources.tar "RealityRipper-engines-$id-dependency-sources.tar"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: engines-source
+          path: RealityRipper-engines-*
+          if-no-files-found: error
+
+  publish:
+    needs: [recipe, build, source]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: engines-*
+          path: assets
+          merge-multiple: true
+      - name: Publish the pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="engines-${{ needs.recipe.outputs.id }}"
+          ls -l assets
+          if gh release view "$tag" > /dev/null 2>&1; then
+            gh release upload "$tag" assets/* --clobber
+          else
+            gh release create "$tag" assets/* --prerelease --target "$GITHUB_SHA" \
+              --title "Engines $tag (for building RealityRipper)" \
+              --notes-file engines/RELEASE_NOTES.md
+          fi

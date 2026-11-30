@@ -44,3 +44,9 @@ later (GPL-3.0-or-later). Each release includes:
 
 The "Source code (zip / tar.gz)" links that GitHub adds to every release contain only this
 README, not the application.
+
+## Engines
+
+The [`engines/`](engines) folder holds the recipe for the OpenMVS and assimp programs that
+RealityRipper ships, and the `engines` workflow builds them for every platform. Those builds
+appear here as pre-releases named `engines-…`; they are not app releases.

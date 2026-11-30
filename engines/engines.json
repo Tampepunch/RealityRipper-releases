@@ -1,0 +1,22 @@
+{
+  "openmvs": {
+    "repo": "https://github.com/cdcseacave/openMVS",
+    "tag": "v2.4.0",
+    "commit": "58117204c86bbb11a0b25b26a8987676cf11274d",
+    "patches": [
+      "openmvs/patches/0001-upstream-eeedab7-texture-fixes.patch",
+      "openmvs/patches/0002-opencv-before-4.11-jpegxl-guard.patch"
+    ],
+    "tools": ["InterfaceCOLMAP", "DensifyPointCloud", "ReconstructMesh", "RefineMesh", "TextureMesh"]
+  },
+  "assimp": {
+    "repo": "https://github.com/assimp/assimp",
+    "tag": "v6.0.6",
+    "commit": "a79ff6bbce54d3e01186a918dc6374ed55317426"
+  },
+  "vcpkg": {
+    "repo": "https://github.com/microsoft/vcpkg",
+    "tag": "2026.10.16",
+    "commit": "9eec002df1cd109f8f104cd966a763daf9751489"
+  }
+}

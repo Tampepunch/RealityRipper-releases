@@ -1,0 +1,36 @@
+# Engines
+
+RealityRipper runs two external engines as separate programs:
+
+* [OpenMVS](https://github.com/cdcseacave/openMVS): dense point cloud, mesh, refinement and
+  texture (`InterfaceCOLMAP`, `DensifyPointCloud`, `ReconstructMesh`, `RefineMesh`,
+  `TextureMesh`). Licence: AGPL-3.0 (it links CGAL, GPL-3.0-or-later).
+* [assimp](https://github.com/assimp/assimp): the `assimp` command-line tool for FBX, 3DS, X,
+  STEP and X3D export. Licence: BSD-3-Clause.
+
+This folder is the complete recipe for the programs RealityRipper ships. The `engines`
+workflow (`.github/workflows/engines.yml`) builds them for Linux x86_64, Windows x64 and macOS
+on Apple Silicon and publishes them as the pre-release `engines-<recipe id>`, together with
+their complete source. The recipe id is a hash of this folder.
+
+| File | Purpose |
+|---|---|
+| `engines.json` | pinned commits: OpenMVS `v2.4.0`, assimp `v6.0.6`, vcpkg `2026.10.16`; patches; tools |
+| `openmvs/patches/0001-upstream-eeedab7-texture-fixes.patch` | OpenMVS's own commit `eeedab7` (2026-02-27, not in a release yet): fixes black textures, a seam-levelling abort and oversized texture atlases |
+| `openmvs/patches/0002-opencv-before-4.11-jpegxl-guard.patch` | lets OpenMVS build against OpenCV older than 4.11 (harmless with newer) |
+| `triplets/` | vcpkg triplets: static libraries, release only; static C runtime on Windows; macOS 14+ |
+| `build.py` | builds both engines, collects licence files, checks that each program starts and needs only system libraries |
+| `source.py` | collects the complete corresponding source (recipe, OpenMVS, assimp, vcpkg recipes, library sources) |
+| `RELEASE_NOTES.md` | text of the engines pre-releases |
+
+Build locally (needs CMake, Ninja, a C++ compiler, git; on macOS `brew install libomp` for
+OpenMP; on Windows Visual Studio 2022):
+
+```bash
+python engines/build.py --out dist/engines --work build-engines
+```
+
+The first build compiles OpenCV, Boost, CGAL and the other libraries through vcpkg and takes
+about an hour; `VCPKG_BINARY_SOURCES` can point to a cache for later builds.
+
+The patches modify OpenMVS and are licensed under the AGPL-3.0 like OpenMVS itself.

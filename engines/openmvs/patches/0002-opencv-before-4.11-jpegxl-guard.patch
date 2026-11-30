@@ -1,0 +1,24 @@
+From: RealityRipper <realityripper@users.noreply.github.com>
+Subject: [PATCH] Build with OpenCV < 4.11 (no JPEG XL write parameters)
+
+cv::IMWRITE_JPEGXL_QUALITY only exists from OpenCV 4.11. Needed when building against a
+system OpenCV such as Ubuntu 24.04's 4.6; vcpkg builds use a recent OpenCV and skip it.
+
+Applies to OpenMVS v2.4.0 (commit 58117204).
+---
+diff --git a/libs/Common/Types.inl b/libs/Common/Types.inl
+--- a/libs/Common/Types.inl
++++ b/libs/Common/Types.inl
+@@ -3106,10 +3106,12 @@ static bool SaveImage(const cv::Mat& img, const String& fileName)
+ 		compression_params.push_back(cv::IMWRITE_JPEG_QUALITY);
+ 		compression_params.push_back(95);
+ 	} else
++	#if (CV_VERSION_MAJOR * 100 + CV_VERSION_MINOR) >= 411 // RealityRipper local patch: JPEG XL params need OpenCV >= 4.11
+ 	if (ext == ".jxl") {
+ 		compression_params.push_back(cv::IMWRITE_JPEGXL_QUALITY);
+ 		compression_params.push_back(95);
+ 	} else
++	#endif
+ 	if (ext == ".pfm") {
+ 		if (img.depth() != CV_32F)
+ 			return false;
