@@ -25,8 +25,9 @@ their complete source. The recipe id is a hash of this folder.
 | `check_sources.py` | run before publishing: every port any platform built must be covered by the published library sources |
 | `RELEASE_NOTES.md` | text of the engines pre-releases |
 
-Build locally (needs CMake, Ninja, a C++ compiler, git; on macOS `brew install libomp` for
-OpenMP; on Windows Visual Studio 2022):
+Build locally (needs CMake, Ninja, a C++ compiler, git; on Windows Visual Studio 2022; on
+macOS Homebrew, from which `build.py` fetches the libomp built for macOS 14, so that OpenMVS
+runs multi-threaded and still starts on macOS 14):
 
 ```bash
 python engines/build.py --out dist/engines --work build-engines

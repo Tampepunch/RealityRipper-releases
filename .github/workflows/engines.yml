@@ -66,7 +66,7 @@ jobs:
             automake libtool bison flex nasm curl zip unzip tar
       - name: Build tools (macOS)
         if: runner.os == 'macOS'
-        run: brew install ninja pkg-config autoconf autoconf-archive automake libtool nasm libomp
+        run: brew install ninja pkg-config autoconf autoconf-archive automake libtool nasm
       - name: Restore vcpkg binary cache
         uses: actions/cache/restore@v6
         with:
