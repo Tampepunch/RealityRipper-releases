@@ -167,9 +167,28 @@ def build_openmvs(work: Path, root_vcpkg: Path, out: Path, jobs: int) -> dict[st
     if MACOS:
         args.append(f"-DCMAKE_OSX_DEPLOYMENT_TARGET={MACOS_TARGET}")
         libomp = macos_libomp(work)  # Apple clang has no OpenMP: link LLVM's libomp statically
-        args += [f"-DOpenMP_libomp_LIBRARY={libomp / 'lib' / 'libomp.a'}", f"-DOpenMP_ROOT={libomp}"]
+        # Tell FindOpenMP everything instead of letting it probe: its probe for AppleClang did
+        # not accept this libomp (OpenMVS then builds single-threaded). If the flags are wrong
+        # the OpenMVS build fails visibly instead.
+        flags = f"-Xclang -fopenmp -I{libomp / 'include'}"
+        args += [
+            f"-DOpenMP_libomp_LIBRARY={libomp / 'lib' / 'libomp.a'}",
+            f"-DOpenMP_ROOT={libomp}",
+            f"-DOpenMP_C_FLAGS={flags}",
+            f"-DOpenMP_CXX_FLAGS={flags}",
+            "-DOpenMP_C_LIB_NAMES=libomp",
+            "-DOpenMP_CXX_LIB_NAMES=libomp",
+        ]
     env = dict(os.environ, VCPKG_ROOT=str(root_vcpkg))
-    run(["cmake", "-S", src, "-B", build, *generator(), *args], env=env)
+    configure = ["cmake", "-S", src, "-B", build, *generator(), *args]
+    print("+", " ".join(str(c) for c in configure), flush=True)
+    res = subprocess.run([str(c) for c in configure], env=env, text=True, capture_output=True, check=False)
+    print(res.stdout, res.stderr, flush=True)
+    if res.returncode != 0:
+        raise SystemExit(f"configuring OpenMVS failed (exit code {res.returncode})")
+    if "Can't find OpenMP" in res.stdout:  # OpenMVS would build, but run on one core
+        print_openmp_probe(build)
+        raise SystemExit("OpenMVS's configure did not find OpenMP")
     run(["cmake", "--build", build, "--config", "Release", "--parallel", jobs, "--target", *pins["tools"]], env=env)
 
     dest = out / "openmvs"
@@ -246,6 +265,21 @@ def macos_minimum_versions(path: Path) -> set[str]:
 
 def _version_tuple(v: str) -> tuple[int, ...]:
     return tuple(int(x) for x in v.split("."))
+
+
+def print_openmp_probe(build: Path) -> None:
+    """Show why CMake's FindOpenMP failed: its test compilations in CMakeConfigureLog.yaml."""
+    log = build / "CMakeFiles" / "CMakeConfigureLog.yaml"
+    if not log.exists():
+        return
+    lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
+    hits = [i for i, line in enumerate(lines) if "OpenMP" in line]
+    shown: set[int] = set()
+    for i in hits[:20]:
+        for j in range(max(0, i - 2), min(len(lines), i + 40)):
+            if j not in shown:
+                shown.add(j)
+                print(lines[j])
 
 
 def checkout_sparse(repo: str, commit: str, dest: Path, paths: list[str]) -> None:
