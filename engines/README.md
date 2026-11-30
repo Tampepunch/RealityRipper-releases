@@ -11,11 +11,13 @@ RealityRipper runs two external engines as separate programs:
 This folder is the complete recipe for the programs RealityRipper ships. The `engines`
 workflow (`.github/workflows/engines.yml`) builds them for Linux x86_64, Windows x64 and macOS
 on Apple Silicon and publishes them as the pre-release `engines-<recipe id>`, together with
-their complete source. The recipe id is a hash of this folder.
+their complete source. The recipe id is a hash of this folder without its `*.md` files
+(documentation does not change what is built).
 
 | File | Purpose |
 |---|---|
 | `engines.json` | pinned commits: OpenMVS `v2.4.0`, assimp `v6.0.6`, vcpkg `2026.10.16`, and LLVM `llvmorg-23.1.6` (only the folders that build the OpenMP runtime, for macOS); patches; tools |
+| `openmvs/README.md` | the OpenMVS patches and the texture bugs of 2.4.0 they fix, in detail |
 | `openmvs/patches/0001-upstream-eeedab7-texture-fixes.patch` | OpenMVS's own commit `eeedab7` (2026-02-27, not in a release yet): fixes black textures, a seam-levelling abort and oversized texture atlases |
 | `openmvs/patches/0002-opencv-before-4.11-jpegxl-guard.patch` | lets OpenMVS build against OpenCV older than 4.11 (harmless with newer) |
 | `openmvs/vcpkg.json` | OpenMVS's dependency manifest: upstream's, with OpenCV reduced to what the tools use (core, imgproc, imgcodecs, calib3d and the image codecs). Upstream keeps OpenCV's default features, which on Linux build GTK and the whole X11 stack from source for `highgui`, plus DNN, G-API and video capture, none of which the tools use |

@@ -2,8 +2,8 @@ name: engines
 
 # Builds the engines RealityRipper runs as separate programs (OpenMVS, assimp) for every
 # platform and publishes them, with their complete corresponding source, as the pre-release
-# "engines-<recipe id>". The recipe id is a hash of the engines/ folder, so the same recipe
-# always gives the same name. RealityRipper's release workflow downloads the engines from
+# "engines-<recipe id>". The recipe id is a hash of the engines/ folder without its *.md
+# documentation, so the same recipe always gives the same name. RealityRipper's release workflow downloads the engines from
 # that release. A pre-release never becomes GitHub's "latest" release, which the app's
 # updater reads.
 on:
@@ -32,7 +32,8 @@ jobs:
           import hashlib, pathlib
           h = hashlib.sha256()
           for p in sorted(pathlib.Path("engines").rglob("*")):
-              if p.is_file() and "__pycache__" not in p.parts:
+              # documentation (*.md) does not change what is built
+              if p.is_file() and "__pycache__" not in p.parts and p.suffix != ".md":
                   h.update(p.as_posix().encode() + b"\0" + p.read_bytes())
           print(h.hexdigest()[:10])
           EOF
