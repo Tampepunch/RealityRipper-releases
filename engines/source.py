@@ -9,7 +9,10 @@ Writes two files into DIR:
   and vcpkg's port recipes at the pinned commit;
 * ``dependency-sources.tar``: the source archives of every library vcpkg builds into
   OpenMVS (OpenCV, Boost, CGAL, Eigen, GMP, MPFR, libjxl, ...), exactly as vcpkg downloads
-  them for the Linux triplet; the other platforms use the same sources.
+  them for the Linux triplet;
+* ``dependency-sources.json``: the vcpkg ports (with versions) those archives are for, and
+  the archives' SHA-256. The engines workflow checks that the ports every platform's build
+  installed (``BUILDINFO.json``) are all in this list before it publishes anything.
 
 Together with ``engines/build.py`` they rebuild the published programs.
 """
@@ -17,8 +20,10 @@ Together with ``engines/build.py`` they rebuild the published programs.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import tarfile
@@ -29,9 +34,13 @@ PINS = json.loads((HERE / "engines.json").read_text(encoding="utf-8"))
 TRIPLET = "x64-linux-rr"
 
 
-def run(cmd: list[object], **kwargs: object) -> None:
+def run(cmd: list[object], **kwargs: object) -> subprocess.CompletedProcess[str]:
     print("+", " ".join(str(c) for c in cmd), flush=True)
-    subprocess.run([str(c) for c in cmd], check=True, **kwargs)  # type: ignore[call-overload]
+    return subprocess.run([str(c) for c in cmd], check=True, text=True, **kwargs)  # type: ignore[call-overload]
+
+
+#: one entry of vcpkg's install plan: "  * boost-math[core]:x64-linux-rr@1.92.0#1"
+PLAN_ENTRY = re.compile(r"^\s+\*?\s*([a-z0-9-]+)(?:\[[^\]]*\])?:[a-z0-9-]+@([^\s#]+)", re.MULTILINE)
 
 
 def fetch(repo: str, commit: str, dest: Path) -> None:
@@ -66,12 +75,12 @@ def main() -> None:
         fetch(PINS[name]["repo"], PINS[name]["commit"], work / name)
     run([work / "vcpkg" / "bootstrap-vcpkg.sh", "-disableMetrics"])
     downloads = work / "downloads"
-    run(
+    plan = run(
         [
             work / "vcpkg" / "vcpkg",
             "install",
             "--only-downloads",
-            f"--x-manifest-root={work / 'openmvs'}",
+            f"--x-manifest-root={HERE / 'openmvs'}",  # the manifest engines/build.py uses
             f"--x-install-root={work / 'installed'}",
             f"--overlay-triplets={HERE / 'triplets'}",
             f"--triplet={TRIPLET}",
@@ -79,16 +88,29 @@ def main() -> None:
             f"--downloads-root={downloads}",
         ],
         env=dict(os.environ, VCPKG_ROOT=str(work / "vcpkg")),
+        capture_output=True,
     )
+    print(plan.stdout, plan.stderr)
+    ports = dict(PLAN_ENTRY.findall(plan.stdout))
+    if not ports:
+        raise SystemExit("could not read vcpkg's install plan")
 
     with tarfile.open(out / "source.tar.gz", "w:gz") as tar:
         tar.add(HERE, arcname="recipe/engines", filter=lambda m: None if "__pycache__" in m.name else m)
         archive(work / "openmvs", "openMVS", tar, work)
         archive(work / "assimp", "assimp", tar, work)
         archive(work / "vcpkg", "vcpkg", tar, work)
+    archives = sorted(p for p in downloads.iterdir() if p.is_file() and not p.name.endswith(".part"))
     with tarfile.open(out / "dependency-sources.tar", "w") as tar:
-        for f in sorted(p for p in downloads.iterdir() if p.is_file() and not p.name.endswith(".part")):
+        for f in archives:
             tar.add(f, arcname=f"vcpkg-downloads/{f.name}")
+    listing = {
+        "triplet": TRIPLET,
+        "vcpkg": PINS["vcpkg"],
+        "ports": dict(sorted(ports.items())),
+        "archives": {f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in archives},
+    }
+    (out / "dependency-sources.json").write_text(json.dumps(listing, indent=2) + "\n", encoding="utf-8")
     for f in sorted(out.iterdir()):
         print(f"{f.name}: {f.stat().st_size / 2**20:.1f} MiB")
 

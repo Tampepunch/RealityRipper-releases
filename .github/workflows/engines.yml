@@ -119,6 +119,7 @@ jobs:
           id="${{ needs.recipe.outputs.id }}"
           mv dist/source.tar.gz "RealityRipper-engines-$id-source.tar.gz"
           mv dist/dependency-sources.tar "RealityRipper-engines-$id-dependency-sources.tar"
+          mv dist/dependency-sources.json "RealityRipper-engines-$id-dependency-sources.json"
       - uses: actions/upload-artifact@v7
         with:
           name: engines-source
@@ -135,6 +136,8 @@ jobs:
           pattern: engines-*
           path: assets
           merge-multiple: true
+      - name: Check that the dependency sources cover every build
+        run: python3 engines/check_sources.py assets
       - name: Publish the pre-release
         env:
           GH_TOKEN: ${{ github.token }}

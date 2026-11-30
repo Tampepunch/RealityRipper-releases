@@ -1,0 +1,52 @@
+{
+  "$comment": [
+    "Dependencies of the OpenMVS build (engines/build.py passes this folder as VCPKG_MANIFEST_DIR).",
+    "This is OpenMVS v2.4.0's own vcpkg.json with one change: OpenCV is 'opencv4' without its",
+    "default features, reduced to what the command-line tools use (core, imgproc, imgcodecs and",
+    "calib3d, with the image codecs below). Upstream's 'opencv' entry keeps OpenCV's defaults,",
+    "which on Linux build GTK and the whole X11/GLib/at-spi stack from source (highgui) plus",
+    "DNN, G-API and video capture: none of it is used by the tools RealityRipper runs (OpenMVS",
+    "uses highgui only in debug builds). The viewer, CUDA and Python features are not built."
+  ],
+  "name": "openmvs",
+  "version": "2.4.0",
+  "description": "OpenMVS 2.4.0 command-line tools, as built for RealityRipper",
+  "homepage": "https://cdcseacave.github.io/openMVS",
+  "dependencies": [
+    "boost-math",
+    "boost-iostreams",
+    "boost-program-options",
+    "boost-serialization",
+    "boost-system",
+    "boost-throw-exception",
+    {
+      "name": "cgal",
+      "default-features": false
+    },
+    "eigen3",
+    "libjxl",
+    "libpng",
+    {
+      "name": "opencv4",
+      "default-features": false,
+      "features": [
+        "calib3d",
+        "eigen",
+        "fs",
+        "intrinsics",
+        "jpeg",
+        "jpegxl",
+        "openexr",
+        "png",
+        "thread",
+        "tiff",
+        "webp"
+      ]
+    },
+    "nanoflann",
+    "pkgconf",
+    "tiff",
+    "vcglib",
+    "zlib"
+  ]
+}

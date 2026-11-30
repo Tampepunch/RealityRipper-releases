@@ -18,9 +18,11 @@ their complete source. The recipe id is a hash of this folder.
 | `engines.json` | pinned commits: OpenMVS `v2.4.0`, assimp `v6.0.6`, vcpkg `2026.10.16`; patches; tools |
 | `openmvs/patches/0001-upstream-eeedab7-texture-fixes.patch` | OpenMVS's own commit `eeedab7` (2026-02-27, not in a release yet): fixes black textures, a seam-levelling abort and oversized texture atlases |
 | `openmvs/patches/0002-opencv-before-4.11-jpegxl-guard.patch` | lets OpenMVS build against OpenCV older than 4.11 (harmless with newer) |
+| `openmvs/vcpkg.json` | OpenMVS's dependency manifest: upstream's, with OpenCV reduced to what the tools use (core, imgproc, imgcodecs, calib3d and the image codecs). Upstream keeps OpenCV's default features, which on Linux build GTK and the whole X11 stack from source for `highgui`, plus DNN, G-API and video capture, none of which the tools use |
 | `triplets/` | vcpkg triplets: static libraries, release only; static C runtime on Windows; macOS 14+ |
-| `build.py` | builds both engines, collects licence files, checks that each program starts and needs only system libraries |
-| `source.py` | collects the complete corresponding source (recipe, OpenMVS, assimp, vcpkg recipes, library sources) |
+| `build.py` | builds both engines, collects licence files, checks that each program starts and needs only system libraries; lists the vcpkg ports it built in `BUILDINFO.json` |
+| `source.py` | collects the complete corresponding source (recipe, OpenMVS, assimp, vcpkg recipes, library sources) and lists the ports those sources are for |
+| `check_sources.py` | run before publishing: every port any platform built must be covered by the published library sources |
 | `RELEASE_NOTES.md` | text of the engines pre-releases |
 
 Build locally (needs CMake, Ninja, a C++ compiler, git; on macOS `brew install libomp` for

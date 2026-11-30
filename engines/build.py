@@ -101,6 +101,8 @@ def build_openmvs(work: Path, root_vcpkg: Path, out: Path, jobs: int) -> dict[st
         f"-DVCPKG_HOST_TRIPLET={TRIPLET}",
         f"-DVCPKG_OVERLAY_TRIPLETS={HERE / 'triplets'}",
         f"-DVCPKG_INSTALLED_DIR={work / 'vcpkg_installed'}",
+        # our manifest: upstream's, with OpenCV reduced to what the tools use (see the file)
+        f"-DVCPKG_MANIFEST_DIR={HERE / 'openmvs'}",
         "-DOpenMVS_USE_CUDA=OFF",
         "-DOpenMVS_USE_PYTHON=OFF",
         "-DOpenMVS_BUILD_VIEWER=OFF",
@@ -126,12 +128,21 @@ def build_openmvs(work: Path, root_vcpkg: Path, out: Path, jobs: int) -> dict[st
         shutil.copy2(find_program(build, tool), dest / (tool + EXE))
     shutil.copy2(src / "LICENSE", dest / "LICENSES" / "OpenMVS-LICENSE.txt")
     shutil.copy2(src / "COPYRIGHT.md", dest / "LICENSES" / "OpenMVS-COPYRIGHT.md")
-    ports = []
     for copyright_file in sorted((work / "vcpkg_installed" / TRIPLET / "share").glob("*/copyright")):
-        port = copyright_file.parent.name
-        ports.append(port)
-        shutil.copy2(copyright_file, dest / "LICENSES" / "vcpkg" / f"{port}.txt")
-    return {"vcpkg_ports": ", ".join(ports)}
+        shutil.copy2(copyright_file, dest / "LICENSES" / "vcpkg" / f"{copyright_file.parent.name}.txt")
+    return {"vcpkg_ports": installed_ports(work / "vcpkg_installed")}
+
+
+def installed_ports(installed: Path) -> dict[str, str]:
+    """Port -> version of everything vcpkg built, from its ``<port>_<version>_<triplet>.list`` files.
+
+    The engines workflow checks that the dependency sources it publishes cover all of them.
+    """
+    ports = {}
+    for f in sorted((installed / "vcpkg" / "info").glob(f"*_{TRIPLET}.list")):
+        port, version = f.name[: -len(f"_{TRIPLET}.list")].split("_", 1)
+        ports[port] = version
+    return ports
 
 
 def build_assimp(work: Path, out: Path, jobs: int) -> None:
