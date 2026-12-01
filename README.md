@@ -3,8 +3,10 @@
 RealityRipper is a photogrammetry application for Windows, macOS and Linux. Give it photos
 and/or videos and get back a measured, textured 3D model in (almost) any 3D format.
 
-This repository only publishes the installers. **No release has been published yet**:
-RealityRipper is in development.
+This repository only publishes the installers. RealityRipper is in **beta**: the current
+version is [0.1.0b1](../../releases/tag/v0.1.0b1). It reads photos in almost any format;
+HEIC photos and videos come in a later beta, read with your system's own decoders. Each
+release's notes list what it can do and its known limitations.
 
 ## Download
 
