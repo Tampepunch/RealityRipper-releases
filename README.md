@@ -3,10 +3,10 @@
 RealityRipper is a photogrammetry application for Windows, macOS and Linux. Give it photos
 and/or videos and get back a measured, textured 3D model in (almost) any 3D format.
 
-This repository only publishes the installers. RealityRipper is in **beta**: the current
-version is [0.1.0b1](../../releases/tag/v0.1.0b1). It reads photos in almost any format;
-HEIC photos and videos come in a later beta, read with your system's own decoders. Each
-release's notes list what it can do and its known limitations.
+This repository only publishes the installers. RealityRipper is in **beta**:
+[Releases](../../releases) lists every version, newest first, each with what it can do and its
+known limitations. It reads photos in almost any format and, from 0.1.0b4 on, HEIC photos and
+videos too, with your system's own decoders ([below](#heic-photos-and-videos)).
 
 ## Download
 
@@ -16,7 +16,10 @@ Open [Releases](../../releases) and download the file for your system:
 |---|---|---|
 | Windows 10/11 (x64) | `RealityRipper-<version>-Setup.exe` | the same installer |
 | macOS 14 or newer (Apple Silicon) | `RealityRipper-<version>-macOS-arm64.dmg` | `RealityRipper-<version>-macOS-arm64.zip` |
-| Linux x86_64 with glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 or newer) | `RealityRipper-<version>-x86_64.AppImage` | the same AppImage |
+| Linux x86_64 with glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 or newer) | `RealityRipper-x86_64.AppImage` (up to 0.1.0b3 `RealityRipper-<version>-x86_64.AppImage`) | the same AppImage |
+
+The AppImage has no version in its name: it keeps its name when it updates itself, and
+*Help → About* shows the version.
 
 ## First start: security warnings
 
@@ -27,9 +30,28 @@ system warns you the first time:
 * **macOS:** the first open is blocked. Open *System Settings → Privacy & Security*, scroll
   down and click *Open Anyway*. Move the app to *Applications* before you start it, so that
   it can update itself.
-* **Linux:** make the AppImage executable (`chmod +x RealityRipper-*.AppImage`), then run it.
-  It needs FUSE, which desktop systems have; without it, run it with
+* **Linux:** make the AppImage executable (`chmod +x RealityRipper-x86_64.AppImage`), then run
+  it. It needs FUSE, which desktop systems have; without it, run it with
   `--appimage-extract-and-run`.
+
+## HEIC photos and videos
+
+RealityRipper reads them with your system's own decoders, so its downloads contain no HEVC or
+H.264 decoder of their own. When a file cannot be read, the app says what to install.
+
+* **Windows:** H.264 videos (most cameras and phones) need nothing. HEIC photos need the *HEIF
+  Image Extensions* and the *HEVC Video Extensions* from the Microsoft Store (many PCs have the
+  latter already), HEVC videos the HEVC Video Extensions, AV1 and VP9 videos their extensions;
+  the app links the one that is missing. Other videos are read with FFmpeg if it is installed
+  (`winget install --id Gyan.FFmpeg -e`). N editions of Windows need the Media Feature Pack.
+* **macOS:** HEIC photos, MP4 and MOV videos (H.264, HEVC, ProRes) and, from macOS 15 on, a
+  camcorder's MTS files need nothing. Other videos, such as MKV or AVI, are read with FFmpeg
+  from Homebrew (`brew install ffmpeg`).
+* **Linux:** the app uses FFmpeg and libheif's tools from your distribution, for example
+  `sudo pacman -S ffmpeg libheif` on Arch and CachyOS, or
+  `sudo apt install ffmpeg libheif-examples libheif-plugin-libde265` on Ubuntu 24.04. On
+  Fedora, HEVC needs the full FFmpeg and `libheif-freeworld` from RPM Fusion; the app says so
+  when it meets such a file. After installing, add the files again; no restart is needed.
 
 ## Updates
 
